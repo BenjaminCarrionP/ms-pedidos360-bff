@@ -9,7 +9,7 @@
 #  App client "pedidos360-spa": cliente público (sin secreto), Authorization Code + PKCE.
 #  Dominio del login administrado (Hosted UI).
 #
-# Es idempotente. Se vuelve a ejecutar al final (con FRONTEND_URL) para registrar las URLs de CloudFront.
+# Es idempotente. Se vuelve a ejecutar al final para registrar la URL del frontend (Amplify) en callback/logout.
 source "$(dirname "$0")/common.sh"
 
 POOL_NAME="$PREFIX-users"

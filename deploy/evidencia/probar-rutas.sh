@@ -9,6 +9,7 @@
 #
 # Cada respuesta queda guardada en evidencia-<fecha>/ para adjuntarla o mostrarla.
 set -uo pipefail
+wp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 API_URL="${API_URL:-$(grep '^API_URL=' "$DIR/../.env" 2>/dev/null | cut -d= -f2-)}"
@@ -37,7 +38,7 @@ check() {
   local desc="$1" expected="$2" method="$3" path="$4" token="${5:-}" body="${6:-}"
   N=$((N + 1))
   local file="$OUT/$(printf '%02d' $N)-${method}-$(echo "$path" | tr '/{}?=&' '_____').json"
-  local args=(-s -o "$file" -w '%{http_code}' -X "$method" "$API_URL$path")
+  local args=(-s -o "$(wp "$file")" -w '%{http_code}' -X "$method" "$API_URL$path")
   [ -n "$token" ] && args+=(-H "Authorization: Bearer $token")
   [ -n "$body" ] && args+=(-H 'Content-Type: application/json' -d "$body")
   local status
@@ -47,7 +48,6 @@ check() {
   LAST="$file"
 }
 
-wp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 json_field() { python -c "import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$(wp "$1")" "$2"; }
 
 echo "API: $API_URL" | tee "$OUT/resumen.txt"

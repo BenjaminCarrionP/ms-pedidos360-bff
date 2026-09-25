@@ -8,7 +8,7 @@ de datos.**
 ## Arquitectura
 
 ```
-Angular (CloudFront) ──login OIDC──▶ Amazon Cognito (User Pool: grupos + scopes)
+Angular (Amplify Hosting) ──login OIDC──▶ Amazon Cognito (User Pool: grupos + scopes)
      │  Authorization: Bearer <access token>
      ▼
 API Gateway HTTP API ── JWT Authorizer: firma, issuer, client_id, exp + scope por ruta
@@ -102,8 +102,8 @@ cd deploy/aws
 | `01-cognito.sh` | User Pool, grupos, resource server/scopes, app client (Auth Code + PKCE), dominio, Lambda de triggers |
 | `02-database.sh` | RDS PostgreSQL privado + security group (5432 solo desde el backend) |
 | `03-backend.sh` | Compila, sube a S3, EC2 t3.medium con IP elástica y docker compose |
-| `04-api-gateway.sh` | HTTP API, JWT Authorizer, 13 rutas con scope, OPTIONS, CORS, logs de acceso |
-| `05-frontend.sh` | Build de Angular, S3 privado + CloudFront (HTTPS) |
+| `04-api-gateway.sh` | HTTP API, JWT Authorizer, 13 rutas con scope, CORS (el Gateway responde el preflight OPTIONS), throttling y logs de acceso |
+| `05-frontend.sh` | Build de Angular y publicación en AWS Amplify Hosting (HTTPS; CloudFront está bloqueado en el Learner Lab) |
 
 Los scripts son idempotentes: si el Learner Lab se reinicia, basta volver a ejecutarlos. La EC2 descarga
 la última versión desde S3 en cada arranque.

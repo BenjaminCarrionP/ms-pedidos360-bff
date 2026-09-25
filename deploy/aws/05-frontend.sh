@@ -1,80 +1,38 @@
 #!/usr/bin/env bash
-# Paso 5: publica el frontend Angular en S3 (privado) detrás de CloudFront (HTTPS).
-# Cognito exige HTTPS en las callback URLs (salvo localhost), por eso CloudFront.
+# Paso 5: publica el frontend Angular en AWS Amplify Hosting (HTTPS).
+#
+# Cognito exige HTTPS en las callback URLs (salvo localhost). En el Learner Lab CloudFront está bloqueado
+# para el rol de estudiante, así que se usa Amplify Hosting con despliegue manual (zip del build):
+# entrega una URL https://main.<appId>.amplifyapp.com con CDN y certificado incluidos.
 #
 # Uso:
-#   ./03-frontend.sh            crea la infraestructura (si no existe), compila y publica
-#   SKIP_BUILD=1 ./03-frontend.sh   publica el dist/ existente sin recompilar
+#   ./05-frontend.sh                 genera environment.ts con los valores reales, compila y publica
+#   SKIP_BUILD=1 ./05-frontend.sh    publica el dist/ existente sin recompilar
 source "$(dirname "$0")/common.sh"
 
 FRONT_DIR="$ROOT_DIR/frontend-pedidos360"
+APP_NAME="$PREFIX-frontend"
+BRANCH="main"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
 
-log "Bucket privado $FRONTEND_BUCKET"
-aws s3api head-bucket --bucket "$FRONTEND_BUCKET" 2>/dev/null \
-  || aws s3api create-bucket --bucket "$FRONTEND_BUCKET" >/dev/null
-aws s3api put-public-access-block --bucket "$FRONTEND_BUCKET" \
-  --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+# Rutas de la SPA (/dashboard, /orders, ...) sin archivo real → index.html con status 200.
+SPA_RULES='[{"source":"</^[^.]+$|\\.(?!(css|gif|ico|jpg|jpeg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>","target":"/index.html","status":"200"}]'
 
-DIST_ID="$(env_get CLOUDFRONT_ID)"
-if [ -z "$DIST_ID" ]; then
-  log "Origin Access Control + distribución CloudFront"
-  OAC_ID="$(aws cloudfront list-origin-access-controls \
-    --query "OriginAccessControlList.Items[?Name=='$PREFIX-oac'].Id | [0]" --output text)"
-  if [ "$OAC_ID" = "None" ]; then
-    OAC_ID="$(aws cloudfront create-origin-access-control --origin-access-control-config \
-      "Name=$PREFIX-oac,SigningProtocol=sigv4,SigningBehavior=always,OriginAccessControlOriginType=s3" \
-      --query OriginAccessControl.Id --output text)"
-  fi
-
-  CONFIG="$(mktemp)"
-  cat > "$CONFIG" <<EOF
-{
-  "CallerReference": "$PREFIX-$(date +%s)",
-  "Comment": "Pedidos360 frontend (Angular)",
-  "Enabled": true,
-  "DefaultRootObject": "index.html",
-  "PriceClass": "PriceClass_100",
-  "Origins": { "Quantity": 1, "Items": [ {
-    "Id": "s3-frontend",
-    "DomainName": "$FRONTEND_BUCKET.s3.$AWS_REGION.amazonaws.com",
-    "OriginAccessControlId": "$OAC_ID",
-    "S3OriginConfig": { "OriginAccessIdentity": "" }
-  } ] },
-  "DefaultCacheBehavior": {
-    "TargetOriginId": "s3-frontend",
-    "ViewerProtocolPolicy": "redirect-to-https",
-    "CachePolicyId": "658327ea-f89d-4fab-a63d-7e88639e58f6",
-    "Compress": true,
-    "AllowedMethods": { "Quantity": 2, "Items": ["GET", "HEAD"] }
-  },
-  "CustomErrorResponses": { "Quantity": 2, "Items": [
-    { "ErrorCode": 403, "ResponsePagePath": "/index.html", "ResponseCode": "200", "ErrorCachingMinTTL": 0 },
-    { "ErrorCode": 404, "ResponsePagePath": "/index.html", "ResponseCode": "200", "ErrorCachingMinTTL": 0 }
-  ] }
-}
-EOF
-  DIST_ID="$(aws cloudfront create-distribution --distribution-config "file://$(wp "$CONFIG")" --query Distribution.Id --output text)"
-  rm -f "$CONFIG"
-  env_set CLOUDFRONT_ID "$DIST_ID"
-
-  # Solo CloudFront (esta distribución) puede leer el bucket.
-  POLICY="$(mktemp)"
-  cat > "$POLICY" <<EOF
-{ "Version": "2012-10-17", "Statement": [ {
-  "Sid": "AllowCloudFrontOnly",
-  "Effect": "Allow",
-  "Principal": { "Service": "cloudfront.amazonaws.com" },
-  "Action": "s3:GetObject",
-  "Resource": "arn:aws:s3:::$FRONTEND_BUCKET/*",
-  "Condition": { "StringEquals": { "AWS:SourceArn": "arn:aws:cloudfront::$ACCOUNT_ID:distribution/$DIST_ID" } }
-} ] }
-EOF
-  aws s3api put-bucket-policy --bucket "$FRONTEND_BUCKET" --policy "file://$(wp "$POLICY")"
-  rm -f "$POLICY"
+APP_ID="$(aws amplify list-apps --query "apps[?name=='$APP_NAME'].appId | [0]" --output text)"
+if [ "$APP_ID" = "None" ]; then
+  log "Creando app de Amplify Hosting $APP_NAME"
+  APP_ID="$(aws amplify create-app --name "$APP_NAME" --platform WEB \
+    --description "Pedidos360 - frontend Angular" \
+    --custom-rules "$SPA_RULES" --query app.appId --output text)"
+else
+  aws amplify update-app --app-id "$APP_ID" --custom-rules "$SPA_RULES" >/dev/null
 fi
-
-DOMAIN="$(aws cloudfront get-distribution --id "$DIST_ID" --query Distribution.DomainName --output text)"
-env_set FRONTEND_ORIGIN "https://$DOMAIN"
+aws amplify get-branch --app-id "$APP_ID" --branch-name "$BRANCH" >/dev/null 2>&1 \
+  || aws amplify create-branch --app-id "$APP_ID" --branch-name "$BRANCH" --stage PRODUCTION >/dev/null
+FRONTEND_URL="https://$BRANCH.$APP_ID.amplifyapp.com"
+env_set AMPLIFY_APP_ID "$APP_ID"
+env_set FRONTEND_ORIGIN "$FRONTEND_URL"
 
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   log "Generando environment.ts de producción con los valores reales"
@@ -99,11 +57,35 @@ EOF
   (cd "$FRONT_DIR" && npx ng build --configuration production)
 fi
 
-log "Publicando en S3"
+log "Empaquetando dist/ y subiendo a Amplify"
 DIST_DIR="$FRONT_DIR/dist/frontend-pedidos360/browser"
-aws s3 sync "$(wp "$DIST_DIR")" "s3://$FRONTEND_BUCKET/" --delete --exclude index.html \
-  --cache-control "public,max-age=31536000,immutable" --only-show-errors
-aws s3 cp "$(wp "$DIST_DIR/index.html")" "s3://$FRONTEND_BUCKET/index.html" --cache-control "no-cache" --only-show-errors
-aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/index.html" "/" >/dev/null
+python - "$(wp "$DIST_DIR")" "$(wp "$TMP/site.zip")" <<'PY'
+import os, sys, zipfile
+src, out = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    for root, _, files in os.walk(src):
+        for f in files:
+            full = os.path.join(root, f)
+            z.write(full, os.path.relpath(full, src).replace(os.sep, "/"))
+PY
+# Cancela despliegues que hayan quedado pendientes de una ejecución anterior.
+for j in $(aws amplify list-jobs --app-id "$APP_ID" --branch-name "$BRANCH" \
+    --query "jobSummaries[?status=='PENDING'||status=='RUNNING'].jobId" --output text); do
+  aws amplify stop-job --app-id "$APP_ID" --branch-name "$BRANCH" --job-id "$j" >/dev/null
+done
+aws amplify create-deployment --app-id "$APP_ID" --branch-name "$BRANCH" --output json > "$TMP/deployment.json"
+JOB_ID="$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['jobId'])" "$(wp "$TMP/deployment.json")")"
+UPLOAD_URL="$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['zipUploadUrl'])" "$(wp "$TMP/deployment.json")")"
+curl -fsS -X PUT -H "Content-Type: application/zip" --upload-file "$(wp "$TMP/site.zip")" "$UPLOAD_URL"
+aws amplify start-deployment --app-id "$APP_ID" --branch-name "$BRANCH" --job-id "$JOB_ID" >/dev/null
 
-log "Frontend: https://$DOMAIN  (la primera vez CloudFront tarda ~5 min en propagarse)"
+for i in $(seq 1 60); do
+  STATUS="$(aws amplify get-job --app-id "$APP_ID" --branch-name "$BRANCH" --job-id "$JOB_ID" --query job.summary.status --output text)"
+  case "$STATUS" in
+    SUCCEED) break ;;
+    FAILED|CANCELLED) echo "Despliegue $STATUS"; exit 1 ;;
+  esac
+  sleep 5
+done
+
+log "Frontend publicado: $FRONTEND_URL"

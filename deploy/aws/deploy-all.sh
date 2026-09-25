@@ -5,8 +5,8 @@
 #   2. RDS PostgreSQL        → base privada, solo accesible desde el backend
 #   3. EC2 backend           → bff + orders + catalog en Docker (solo el BFF expuesto)
 #   4. API Gateway HTTP API  → JWT Authorizer + rutas + CORS (único punto público)
-#   5. Frontend              → Angular en S3 + CloudFront (HTTPS)
-#   6. Cierre                → registra la URL de CloudFront en Cognito (callback/logout) y en CORS
+#   5. Frontend              → Angular en AWS Amplify Hosting (HTTPS)
+#   6. Cierre                → registra la URL del frontend en Cognito (callback/logout) y en CORS
 #
 # Uso (desde Git Bash, con las credenciales del Learner Lab en ~/.aws/credentials):
 #   ./deploy-all.sh

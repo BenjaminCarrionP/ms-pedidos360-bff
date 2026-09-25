@@ -6,6 +6,9 @@ shopt -s inherit_errexit   # un error dentro de $(...) también detiene el scrip
 export AWS_REGION="${AWS_REGION:-us-east-1}"
 export AWS_DEFAULT_REGION="$AWS_REGION"
 export AWS_PAGER=""
+# Git Bash convierte argumentos que empiezan con "/" en rutas de Windows (rompe /aws/service/..., /index.html).
+# Las rutas de archivos se convierten a mano con wp().
+export MSYS_NO_PATHCONV=1
 
 PREFIX="pedidos360"
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

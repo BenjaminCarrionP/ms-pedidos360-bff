@@ -4,7 +4,8 @@
 #  - JWT Authorizer: valida firma (JWKS de Cognito), issuer, audiencia (client_id) y expiración.
 #  - Cada ruta exige además un scope (pedidos360/pedidos.read o .write): si falta, el Gateway responde 403.
 #  - CORS: solo el origen del frontend, solo los métodos y headers usados.
-#  - OPTIONS /{proxy+} sin autorizador para el preflight del navegador.
+#  - Preflight OPTIONS: lo responde el propio API Gateway gracias a la configuración CORS (sin pasar por el
+#    autorizador ni por el backend). Por eso NO debe existir una ruta OPTIONS explícita.
 #  - Todas las rutas se integran con el BFF (HTTP proxy), conservando path y query string.
 source "$(dirname "$0")/common.sh"
 
@@ -95,11 +96,10 @@ for entry in "${ROUTES[@]}"; do
   printf '  %-42s JWT + %s\n' "$KEY" "$SCOPE"
 done
 
-log "Ruta OPTIONS (preflight CORS, sin autorizador)"
-OPT_ID="$(echo "$EXISTING" | awk -F'\t' '$1=="OPTIONS /{proxy+}" {print $2}')"
-if [ -z "$OPT_ID" ]; then
-  aws apigatewayv2 create-route --api-id "$API_ID" --route-key 'OPTIONS /{proxy+}' \
-    --target "integrations/$INTEGRATION_ID" --authorization-type NONE >/dev/null
+log "Preflight OPTIONS resuelto por la configuración CORS del Gateway (se elimina cualquier ruta OPTIONS manual)"
+OPT_ID="$(echo "$EXISTING" | awk -F'	' '$1=="OPTIONS /{proxy+}" {print $2}')"
+if [ -n "$OPT_ID" ]; then
+  aws apigatewayv2 delete-route --api-id "$API_ID" --route-id "$OPT_ID"
 fi
 
 log "Logs de acceso en CloudWatch (evidencia de 200/401/403 por petición)"
@@ -108,16 +108,12 @@ aws logs create-log-group --log-group-name "$LOG_GROUP" 2>/dev/null || true
 LOG_ARN="arn:aws:logs:$AWS_REGION:$ACCOUNT_ID:log-group:$LOG_GROUP"
 LOG_FORMAT='{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","time":"$context.requestTime","method":"$context.httpMethod","route":"$context.routeKey","status":"$context.status","authError":"$context.authorizer.error","user":"$context.authorizer.claims.username","integrationStatus":"$context.integrationStatus","latency":"$context.responseLatency"}'
 
+ACCESS_LOG="$(python -c 'import json,sys; print(json.dumps({"DestinationArn": sys.argv[1], "Format": sys.argv[2]}))' "$LOG_ARN" "$LOG_FORMAT")"
+ROUTE_SETTINGS='{"ThrottlingBurstLimit":100,"ThrottlingRateLimit":50}'
 if aws apigatewayv2 get-stage --api-id "$API_ID" --stage-name '$default' >/dev/null 2>&1; then
-  aws apigatewayv2 update-stage --api-id "$API_ID" --stage-name '$default' --auto-deploy \
-    --default-route-settings ThrottlingBurstLimit=100,ThrottlingRateLimit=50 \
-    --access-log-settings "DestinationArn=$LOG_ARN,Format=$LOG_FORMAT" >/dev/null || \
-  aws apigatewayv2 update-stage --api-id "$API_ID" --stage-name '$default' --auto-deploy >/dev/null
+  aws apigatewayv2 update-stage --api-id "$API_ID" --stage-name '$default' --auto-deploy     --default-route-settings "$ROUTE_SETTINGS" --access-log-settings "$ACCESS_LOG" >/dev/null
 else
-  aws apigatewayv2 create-stage --api-id "$API_ID" --stage-name '$default' --auto-deploy \
-    --default-route-settings ThrottlingBurstLimit=100,ThrottlingRateLimit=50 \
-    --access-log-settings "DestinationArn=$LOG_ARN,Format=$LOG_FORMAT" >/dev/null || \
-  aws apigatewayv2 create-stage --api-id "$API_ID" --stage-name '$default' --auto-deploy >/dev/null
+  aws apigatewayv2 create-stage --api-id "$API_ID" --stage-name '$default' --auto-deploy     --default-route-settings "$ROUTE_SETTINGS" --access-log-settings "$ACCESS_LOG" >/dev/null
 fi
 
 API_URL="$(aws apigatewayv2 get-api --api-id "$API_ID" --query ApiEndpoint --output text)"
