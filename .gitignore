@@ -42,3 +42,7 @@ Wallet_*.zip
 
 ### Estado local de los scripts de despliegue ###
 deploy/.env.tmp
+deploy/evidencia/evidencia-*/
+
+# Archivo vacío que crean algunas herramientas en Windows
+nul
