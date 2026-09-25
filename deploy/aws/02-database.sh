@@ -17,9 +17,12 @@ DB_SG="$(aws ec2 describe-security-groups --filters Name=group-name,Values=$PREF
   --query 'SecurityGroups[0].GroupId' --output text)"
 if [ "$DB_SG" = "None" ]; then
   DB_SG="$(aws ec2 create-security-group --group-name "$PREFIX-db-sg" --vpc-id "$VPC_ID" \
-    --description "Pedidos360 PostgreSQL (solo desde el backend)" --query GroupId --output text)"
-  aws ec2 authorize-security-group-ingress --group-id "$DB_SG" --protocol tcp --port 5432 \
-    --source-group "$BACKEND_SG" >/dev/null
+    --description "Pedidos360 PostgreSQL - solo desde el backend" --query GroupId --output text)"
+fi
+# Regla 5432 desde el SG del backend (idempotente: si ya existe, AWS responde Duplicate y se ignora).
+if ! OUT="$(aws ec2 authorize-security-group-ingress --group-id "$DB_SG" --protocol tcp --port 5432 \
+      --source-group "$BACKEND_SG" 2>&1)"; then
+  echo "$OUT" | grep -q "InvalidPermission.Duplicate" || { echo "$OUT"; exit 1; }
 fi
 
 if ! aws rds describe-db-instances --db-instance-identifier "$DB_ID" >/dev/null 2>&1; then

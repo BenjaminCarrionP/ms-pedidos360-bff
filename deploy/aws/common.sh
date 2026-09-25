@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Variables y utilidades compartidas por los scripts de despliegue en AWS (Learner Lab, us-east-1).
 set -euo pipefail
+shopt -s inherit_errexit   # un error dentro de $(...) también detiene el script
 
 export AWS_REGION="${AWS_REGION:-us-east-1}"
 export AWS_DEFAULT_REGION="$AWS_REGION"
@@ -44,7 +45,7 @@ ensure_backend_sg() {
     --query 'SecurityGroups[0].GroupId' --output text)"
   if [ "$sg" = "None" ]; then
     sg="$(aws ec2 create-security-group --group-name "$PREFIX-backend-sg" --vpc-id "$vpc" \
-      --description "Pedidos360 BFF (API Gateway -> 8080)" --query GroupId --output text)"
+      --description "Pedidos360 BFF - API Gateway a puerto 8080" --query GroupId --output text)"
     aws ec2 authorize-security-group-ingress --group-id "$sg" --protocol tcp --port 8080 --cidr 0.0.0.0/0 >/dev/null
   fi
   echo "$sg"

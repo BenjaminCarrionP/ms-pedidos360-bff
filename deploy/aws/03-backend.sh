@@ -10,10 +10,12 @@ source "$(dirname "$0")/common.sh"
 [ -n "$(env_get DB_URL)" ] || { echo "Falta DB_URL en deploy/.env: ejecuta primero 02-database.sh"; exit 1; }
 [ -n "$(env_get COGNITO_USER_POOL_ID)" ] || { echo "Falta Cognito: ejecuta primero 01-cognito.sh"; exit 1; }
 
-log "Compilando y probando los microservicios"
-for svc in catalog orders bff; do
-  (cd "$ROOT_DIR/ms-pedidos360-$svc" && ./mvnw -q clean package)
-done
+if [ "${SKIP_BUILD:-0}" != "1" ]; then
+  log "Compilando y probando los microservicios"
+  for svc in catalog orders bff; do
+    (cd "$ROOT_DIR/ms-pedidos360-$svc" && ./mvnw -q clean package)
+  done
+fi
 
 log "Subiendo artefactos a s3://$ARTIFACTS_BUCKET/backend/"
 aws s3api head-bucket --bucket "$ARTIFACTS_BUCKET" 2>/dev/null \
