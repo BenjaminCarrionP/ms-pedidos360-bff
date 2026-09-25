@@ -94,8 +94,10 @@ class AuthorizationTests {
 
     @Test
     void usuarioSinRolRecibe403PeroPuedeVerSuPerfil() throws Exception {
+        // El mensaje explica qué trae el token: aquí, un token válido pero sin grupos de Cognito.
         mvc.perform(get("/api/orders").with(user("u0", ALL_SCOPES)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message", containsString("roles=[]")));
         mvc.perform(get("/api/me").with(user("u0", ALL_SCOPES)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mainRole", is("SIN_ROL")));

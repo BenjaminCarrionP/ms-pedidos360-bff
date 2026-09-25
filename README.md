@@ -84,8 +84,18 @@ COGNITO_USER_POOL_ID=us-east-1_XXXXXXXXX COGNITO_CLIENT_ID=xxxxxxxx ./mvnw sprin
 
 - `JwtValidationTests` (8): tokens RS256 firmados de verdad. Acepta el válido y rechaza firma de otra
   llave, payload alterado, otro User Pool, otro app client, ID token como Bearer y token expirado.
-- `AuthorizationTests` (15): 401 sin token y con token inválido, 403 por rol o scope, reglas por
-  actor (el Cliente solo ve y cancela lo suyo), 409 de negocio propagado y dashboard por rol.
+- `AuthorizationTests` (15): 401 sin token y con token inválido, 403 por rol o scope (el mensaje indica
+  qué roles y scopes trae el token), reglas por actor (el Cliente solo ve y cancela lo suyo), 409 de
+  negocio propagado y dashboard por rol.
+
+Lambda de Cognito (`deploy/cognito/lambda`, requiere Node.js):
+
+```bash
+node --test deploy/cognito/lambda/
+```
+
+Verifica que el trigger Pre Token Generation V2 conserva `cognito:groups`: si la respuesta no incluye
+`groupOverrideDetails`, Cognito elimina los grupos del token y todos los usuarios quedan sin rol.
 
 ## Despliegue en AWS (Learner Lab)
 

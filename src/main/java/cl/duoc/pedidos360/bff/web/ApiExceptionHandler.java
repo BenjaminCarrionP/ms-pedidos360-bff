@@ -1,6 +1,10 @@
 package cl.duoc.pedidos360.bff.web;
 
 import cl.duoc.pedidos360.bff.client.DownstreamUnavailableException;
+import cl.duoc.pedidos360.bff.security.CurrentUser;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -24,9 +28,19 @@ public class ApiExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<Map<String, Object>> forbidden(AccessDeniedException ex, HttpServletRequest req) {
         String message = ex instanceof AuthorizationDeniedException
-                ? "El token es válido, pero el usuario no tiene el rol o scope requerido para esta operación"
+                ? "El token es válido, pero el usuario no tiene el rol o scope requerido para esta operación" + tokenSummary()
                 : ex.getMessage();
         return error(HttpStatus.FORBIDDEN, message, req);
+    }
+
+    /** Roles y scopes que trae el token, para que el 403 explique por sí mismo qué faltó. */
+    private static String tokenSummary() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (!(auth instanceof JwtAuthenticationToken jwtAuth)) {
+            return "";
+        }
+        CurrentUser user = CurrentUser.from(jwtAuth.getToken());
+        return " (el token trae roles=" + user.roles() + ", scopes=" + user.scopes() + ")";
     }
 
     @ExceptionHandler(DownstreamUnavailableException.class)
