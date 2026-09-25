@@ -53,7 +53,7 @@ if [ -z "$DIST_ID" ]; then
   ] }
 }
 EOF
-  DIST_ID="$(aws cloudfront create-distribution --distribution-config "file://$CONFIG" --query Distribution.Id --output text)"
+  DIST_ID="$(aws cloudfront create-distribution --distribution-config "file://$(wp "$CONFIG")" --query Distribution.Id --output text)"
   rm -f "$CONFIG"
   env_set CLOUDFRONT_ID "$DIST_ID"
 
@@ -69,7 +69,7 @@ EOF
   "Condition": { "StringEquals": { "AWS:SourceArn": "arn:aws:cloudfront::$ACCOUNT_ID:distribution/$DIST_ID" } }
 } ] }
 EOF
-  aws s3api put-bucket-policy --bucket "$FRONTEND_BUCKET" --policy "file://$POLICY"
+  aws s3api put-bucket-policy --bucket "$FRONTEND_BUCKET" --policy "file://$(wp "$POLICY")"
   rm -f "$POLICY"
 fi
 
@@ -101,9 +101,9 @@ fi
 
 log "Publicando en S3"
 DIST_DIR="$FRONT_DIR/dist/frontend-pedidos360/browser"
-aws s3 sync "$DIST_DIR" "s3://$FRONTEND_BUCKET/" --delete --exclude index.html \
+aws s3 sync "$(wp "$DIST_DIR")" "s3://$FRONTEND_BUCKET/" --delete --exclude index.html \
   --cache-control "public,max-age=31536000,immutable" --only-show-errors
-aws s3 cp "$DIST_DIR/index.html" "s3://$FRONTEND_BUCKET/index.html" --cache-control "no-cache" --only-show-errors
+aws s3 cp "$(wp "$DIST_DIR/index.html")" "s3://$FRONTEND_BUCKET/index.html" --cache-control "no-cache" --only-show-errors
 aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/index.html" "/" >/dev/null
 
 log "Frontend: https://$DOMAIN  (la primera vez CloudFront tarda ~5 min en propagarse)"

@@ -16,6 +16,9 @@ ARTIFACTS_BUCKET="${PREFIX}-artifacts-${ACCOUNT_ID}"
 FRONTEND_BUCKET="${PREFIX}-frontend-${ACCOUNT_ID}"
 LAB_ROLE_ARN="arn:aws:iam::${ACCOUNT_ID}:role/LabRole"   # en el Learner Lab no se pueden crear roles IAM
 
+# El AWS CLI y Python de Windows no entienden rutas de Git Bash (/c/..., /tmp/...): se convierten.
+wp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
+
 log() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
 # Lee y escribe valores CLAVE=valor en deploy/.env (lo usan los scripts y docker compose en la EC2).

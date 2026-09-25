@@ -47,7 +47,8 @@ check() {
   LAST="$file"
 }
 
-json_field() { python -c "import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$1" "$2"; }
+wp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
+json_field() { python -c "import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$(wp "$1")" "$2"; }
 
 echo "API: $API_URL" | tee "$OUT/resumen.txt"
 echo "--- Autenticación (API Gateway + BFF)" | tee -a "$OUT/resumen.txt"

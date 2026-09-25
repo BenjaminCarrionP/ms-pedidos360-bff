@@ -20,12 +20,12 @@ trap 'rm -rf "$TMP"' EXIT
 
 log "Lambda de triggers ($FUNCTION, rol LabRole)"
 python -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w'); z.write(sys.argv[2],'index.mjs'); z.close()" \
-  "$TMP/lambda.zip" "$DEPLOY_DIR/cognito/lambda/index.mjs"
+  "$(wp "$TMP/lambda.zip")" "$(wp "$DEPLOY_DIR/cognito/lambda/index.mjs")"
 if aws lambda get-function --function-name "$FUNCTION" >/dev/null 2>&1; then
-  aws lambda update-function-code --function-name "$FUNCTION" --zip-file "fileb://$TMP/lambda.zip" >/dev/null
+  aws lambda update-function-code --function-name "$FUNCTION" --zip-file "fileb://$(wp "$TMP/lambda.zip")" >/dev/null
 else
   aws lambda create-function --function-name "$FUNCTION" --runtime nodejs22.x --handler index.handler \
-    --role "$LAB_ROLE_ARN" --zip-file "fileb://$TMP/lambda.zip" --timeout 10 \
+    --role "$LAB_ROLE_ARN" --zip-file "fileb://$(wp "$TMP/lambda.zip")" --timeout 10 \
     --environment "Variables={DEFAULT_GROUP=CLIENTE}" >/dev/null
   aws lambda wait function-active-v2 --function-name "$FUNCTION"
 fi
@@ -42,7 +42,7 @@ if [ "$POOL_ID" = "None" ]; then
     --policies 'PasswordPolicy={MinimumLength=8,RequireUppercase=true,RequireLowercase=true,RequireNumbers=true,RequireSymbols=false,TemporaryPasswordValidityDays=7}' \
     --admin-create-user-config AllowAdminCreateUserOnly=false \
     --account-recovery-setting 'RecoveryMechanisms=[{Priority=1,Name=verified_email}]' \
-    --verification-message-template 'DefaultEmailOption=CONFIRM_WITH_CODE,EmailSubject=Pedidos360 - código de verificación,EmailMessage=Tu código de verificación de Pedidos360 es {####}' \
+    --verification-message-template '{"DefaultEmailOption":"CONFIRM_WITH_CODE","EmailSubject":"Pedidos360 - código de verificación","EmailMessage":"Tu código de verificación de Pedidos360 es {####}"}' \
     --lambda-config "PostConfirmation=$LAMBDA_ARN,PreTokenGenerationConfig={LambdaVersion=V2_0,LambdaArn=$LAMBDA_ARN}" \
     --query UserPool.Id --output text)"
 fi

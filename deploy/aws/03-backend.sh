@@ -26,7 +26,7 @@ for svc in catalog orders bff; do
   cp "$ROOT_DIR"/ms-pedidos360-$svc/target/ms-pedidos360-$svc-*.jar "$STAGE/jars/ms-pedidos360-$svc.jar"
 done
 cp "$DEPLOY_DIR/docker-compose.yml" "$DEPLOY_DIR/.env" "$STAGE/"
-aws s3 sync "$STAGE/" "s3://$ARTIFACTS_BUCKET/backend/" --delete --only-show-errors
+aws s3 sync "$(wp "$STAGE")/" "s3://$ARTIFACTS_BUCKET/backend/" --delete --only-show-errors
 rm -rf "$STAGE"
 
 log "Security group (solo 8080 abierto: destino del API Gateway)"
@@ -46,7 +46,7 @@ if [ "$INSTANCE_ID" = "None" ]; then
     --iam-instance-profile Name=LabInstanceProfile \
     --security-group-ids "$SG_ID" \
     --block-device-mappings 'DeviceName=/dev/xvda,Ebs={VolumeSize=20,VolumeType=gp3}' \
-    --user-data "file://$USER_DATA" \
+    --user-data "file://$(wp "$USER_DATA")" \
     --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$PREFIX-backend}]" \
     --query 'Instances[0].InstanceId' --output text)"
   rm -f "$USER_DATA"
