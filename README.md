@@ -115,5 +115,15 @@ cd deploy/aws
 | `04-api-gateway.sh` | HTTP API, JWT Authorizer, 13 rutas con scope, CORS (el Gateway responde el preflight OPTIONS), throttling y logs de acceso |
 | `05-frontend.sh` | Build de Angular y publicación en AWS Amplify Hosting (HTTPS; CloudFront está bloqueado en el Learner Lab) |
 
+## Evidencia de rutas (EP2)
+
+En `deploy/evidencia/` hay dos formas de probar las 13 rutas del API Gateway con y sin token, por rol:
+
+- **Postman**: importar `Pedidos360.postman_collection.json`, pegar en las variables de la colección los
+  access tokens de los 3 roles (frontend → Mi sesión → Copiar access token) y ejecutar la colección
+  completa. Son 36 requests con pruebas que verifican 200/201/204/400/401/403/404/409.
+- **Script**: `TOKEN_CLIENTE=... TOKEN_OPERADOR=... TOKEN_ADMIN=... ./probar-rutas.sh` guarda cada
+  respuesta en `evidencia-<fecha>/` e incluye las pruebas de CORS.
+
 Los scripts son idempotentes: si el Learner Lab se reinicia, basta volver a ejecutarlos. La EC2 descarga
 la última versión desde S3 en cada arranque.
