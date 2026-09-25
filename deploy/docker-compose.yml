@@ -1,0 +1,69 @@
+# Despliegue de Pedidos360 en una instancia EC2.
+# Solo el BFF publica un puerto (8080), que es el destino del API Gateway.
+# orders y catalog quedan en la red interna de Docker: nadie puede llamarlos desde fuera.
+#
+# Uso (en la EC2, dentro de /opt/pedidos360):
+#   (el .env lo generan y suben los scripts de deploy/aws)
+#   docker compose up -d
+services:
+  catalog:
+    image: eclipse-temurin:21-jre-alpine
+    container_name: pedidos360-catalog
+    command: ["java", "-Xms128m", "-Xmx300m", "-jar", "/app/app.jar"]
+    volumes:
+      - ./jars/ms-pedidos360-catalog.jar:/app/app.jar:ro
+    environment:
+      SPRING_PROFILES_ACTIVE: postgres
+      DB_URL: ${DB_URL}
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8082/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    restart: unless-stopped
+
+  orders:
+    image: eclipse-temurin:21-jre-alpine
+    container_name: pedidos360-orders
+    command: ["java", "-Xms128m", "-Xmx300m", "-jar", "/app/app.jar"]
+    volumes:
+      - ./jars/ms-pedidos360-orders.jar:/app/app.jar:ro
+    environment:
+      SPRING_PROFILES_ACTIVE: postgres
+      DB_URL: ${DB_URL}
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      CATALOG_URL: http://catalog:8082
+    depends_on:
+      catalog:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8081/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    restart: unless-stopped
+
+  bff:
+    image: eclipse-temurin:21-jre-alpine
+    container_name: pedidos360-bff
+    command: ["java", "-Xms128m", "-Xmx300m", "-jar", "/app/app.jar"]
+    volumes:
+      - ./jars/ms-pedidos360-bff.jar:/app/app.jar:ro
+    environment:
+      COGNITO_REGION: ${COGNITO_REGION}
+      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID}
+      COGNITO_CLIENT_ID: ${COGNITO_CLIENT_ID}
+      CORS_ALLOWED_ORIGINS: ${FRONTEND_ORIGIN}
+      ORDERS_URL: http://orders:8081
+      CATALOG_URL: http://catalog:8082
+    ports:
+      - "8080:8080"
+    depends_on:
+      orders:
+        condition: service_healthy
+    restart: unless-stopped

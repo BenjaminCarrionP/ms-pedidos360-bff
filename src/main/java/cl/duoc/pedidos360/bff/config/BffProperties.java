@@ -1,0 +1,19 @@
+package cl.duoc.pedidos360.bff.config;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.util.List;
+
+/**
+ * Configuración del BFF (se completa desde variables de entorno, ver application.properties).
+ *
+ * @param issuerUri      emisor esperado en el claim "iss": https://cognito-idp.{region}.amazonaws.com/{userPoolId}
+ * @param clientIds      app clients de Cognito aceptados (claim "client_id" del access token = audiencia)
+ * @param allowedOrigins orígenes permitidos por CORS cuando Angular llama directo al BFF (desarrollo local)
+ * @param ordersUrl      URL interna de ms-pedidos360-orders
+ * @param catalogUrl     URL interna de ms-pedidos360-catalog
+ */
+@ConfigurationProperties(prefix = "pedidos360")
+public record BffProperties(String issuerUri, List<String> clientIds, List<String> allowedOrigins,
+                            String ordersUrl, String catalogUrl) {
+}
