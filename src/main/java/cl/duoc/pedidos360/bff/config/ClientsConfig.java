@@ -3,9 +3,10 @@ package cl.duoc.pedidos360.bff.config;
 import cl.duoc.pedidos360.bff.client.DownstreamClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
+import java.net.http.HttpClient;
 import java.time.Duration;
 
 /** Clientes hacia los microservicios internos. El BFF no tiene acceso a la base de datos. */
@@ -27,9 +28,14 @@ public class ClientsConfig {
         return new DownstreamClient("rabbit-admin", build(builder, props.rabbitAdminUrl()));
     }
 
-    private static RestClient build(RestClient.Builder builder, String baseUrl) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(3));
+    /**
+     * Cliente HTTP de Java 11+ (java.net.http.HttpClient). No se usa SimpleClientHttpRequestFactory porque
+     * HttpURLConnection no admite el método PATCH ("Invalid HTTP method: PATCH"), que el BFF necesita para
+     * cambiar el estado de un pedido y ajustar stock.
+     */
+    static RestClient build(RestClient.Builder builder, String baseUrl) {
+        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofSeconds(15));
         return builder.clone().baseUrl(baseUrl).requestFactory(factory).build();
     }
