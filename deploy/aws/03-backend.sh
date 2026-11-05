@@ -2,7 +2,8 @@
 # Paso 3: compila los microservicios, sube los artefactos a S3 y crea (o reinicia) la EC2 del backend.
 #
 #   EC2 (t3.medium, Amazon Linux 2023, IP elástica)
-#     └─ docker compose: bff:8080 (público) · orders:8081 · catalog:8082 (solo red interna)
+#     └─ docker compose: bff:8080 (público) · orders:8081 · catalog:8082 · rabbit-admin:8083 ·
+#                        notifications:8084 (solo red interna) · rabbitmq1 + rabbitmq2 (clúster)
 #
 # Requisitos: credenciales del Learner Lab en ~/.aws/credentials y pasos 1 (Cognito) y 2 (RDS) ejecutados.
 source "$(dirname "$0")/common.sh"
@@ -10,9 +11,18 @@ source "$(dirname "$0")/common.sh"
 [ -n "$(env_get DB_URL)" ] || { echo "Falta DB_URL en deploy/.env: ejecuta primero 02-database.sh"; exit 1; }
 [ -n "$(env_get COGNITO_USER_POOL_ID)" ] || { echo "Falta Cognito: ejecuta primero 01-cognito.sh"; exit 1; }
 
+# Microservicios Spring Boot del backend (cada uno en su repositorio, junto a este).
+SERVICES=(catalog orders notifications rabbit-admin bff)
+
+log "Credenciales del clúster RabbitMQ (se generan una sola vez y quedan en deploy/.env)"
+random_secret() { python -c "import secrets,string; a=string.ascii_letters+string.digits; print(''.join(secrets.choice(a) for _ in range($1)))"; }
+[ -n "$(env_get RABBITMQ_USERNAME)" ] || env_set RABBITMQ_USERNAME pedidos360
+[ -n "$(env_get RABBITMQ_PASSWORD)" ] || env_set RABBITMQ_PASSWORD "$(random_secret 28)"
+[ -n "$(env_get RABBITMQ_ERLANG_COOKIE)" ] || env_set RABBITMQ_ERLANG_COOKIE "$(random_secret 40)"
+
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   log "Compilando y probando los microservicios"
-  for svc in catalog orders bff; do
+  for svc in "${SERVICES[@]}"; do
     (cd "$ROOT_DIR/ms-pedidos360-$svc" && ./mvnw -q clean package)
   done
 fi
@@ -24,15 +34,19 @@ aws s3api put-public-access-block --bucket "$ARTIFACTS_BUCKET" \
   --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 STAGE="$(mktemp -d)"
 mkdir -p "$STAGE/jars"
-for svc in catalog orders bff; do
+for svc in "${SERVICES[@]}"; do
   cp "$ROOT_DIR"/ms-pedidos360-$svc/target/ms-pedidos360-$svc-*.jar "$STAGE/jars/ms-pedidos360-$svc.jar"
 done
 cp "$DEPLOY_DIR/docker-compose.yml" "$DEPLOY_DIR/.env" "$STAGE/"
+cp -r "$DEPLOY_DIR/rabbitmq" "$STAGE/rabbitmq"
 aws s3 sync "$(wp "$STAGE")/" "s3://$ARTIFACTS_BUCKET/backend/" --delete --only-show-errors
 rm -rf "$STAGE"
 
 log "Security group (solo 8080 abierto: destino del API Gateway)"
 SG_ID="$(ensure_backend_sg)"
+
+log "Consola de RabbitMQ (15672 nodo 1, 15673 nodo 2) abierta solo para tu IP pública"
+allow_rabbitmq_console "$SG_ID"
 
 INSTANCE_ID="$(aws ec2 describe-instances \
   --filters Name=tag:Name,Values=$PREFIX-backend Name=instance-state-name,Values=pending,running,stopping,stopped \

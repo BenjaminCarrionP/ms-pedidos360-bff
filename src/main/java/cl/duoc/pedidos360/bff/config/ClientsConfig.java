@@ -22,6 +22,11 @@ public class ClientsConfig {
         return new DownstreamClient("catalog", build(builder, props.catalogUrl()));
     }
 
+    @Bean
+    DownstreamClient rabbitAdminClient(RestClient.Builder builder, BffProperties props) {
+        return new DownstreamClient("rabbit-admin", build(builder, props.rabbitAdminUrl()));
+    }
+
     private static RestClient build(RestClient.Builder builder, String baseUrl) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(3));

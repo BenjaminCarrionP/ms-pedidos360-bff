@@ -53,3 +53,29 @@ ensure_backend_sg() {
   fi
   echo "$sg"
 }
+
+# Abre la consola web de los dos nodos RabbitMQ (15672-15673) solo a la IP pública de quien ejecuta el
+# script (para mostrarla en la presentación) y el SSH solo al servicio EC2 Instance Connect de la región
+# (botón "Conectar" de la consola de AWS, para ejecutar docker compose en la instancia).
+# Si la regla ya existe, AWS responde "Duplicate" y se ignora.
+allow_rabbitmq_console() {
+  local sg="$1" my_ip eic_range
+  my_ip="$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')" || my_ip=""
+  if [ -n "$my_ip" ]; then
+    aws ec2 authorize-security-group-ingress --group-id "$sg" --ip-permissions \
+      "IpProtocol=tcp,FromPort=15672,ToPort=15673,IpRanges=[{CidrIp=$my_ip/32,Description=Consola RabbitMQ}]" \
+      >/dev/null 2>&1 || true
+    echo "Consola RabbitMQ permitida para $my_ip"
+  else
+    echo "No se pudo obtener tu IP pública: la consola de RabbitMQ queda cerrada"
+  fi
+  eic_range="$(curl -fsS https://ip-ranges.amazonaws.com/ip-ranges.json | python -c "import json,sys; \
+print(next(p['ip_prefix'] for p in json.load(sys.stdin)['prefixes'] \
+if p['service']=='EC2_INSTANCE_CONNECT' and p['region']=='$AWS_REGION'))")" || eic_range=""
+  if [ -n "$eic_range" ]; then
+    aws ec2 authorize-security-group-ingress --group-id "$sg" --ip-permissions \
+      "IpProtocol=tcp,FromPort=22,ToPort=22,IpRanges=[{CidrIp=$eic_range,Description=EC2 Instance Connect}]" \
+      >/dev/null 2>&1 || true
+    echo "SSH permitido solo desde EC2 Instance Connect ($eic_range)"
+  fi
+}
