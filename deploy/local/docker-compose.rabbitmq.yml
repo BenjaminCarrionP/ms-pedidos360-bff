@@ -1,0 +1,54 @@
+# Clúster RabbitMQ de 2 nodos para desarrollo local (sin AWS).
+#
+# Usa la misma configuración de clúster que la nube (../rabbitmq/rabbitmq.conf), con dos diferencias
+# pensadas solo para tu PC:
+#   - usuario guest / guest: los microservicios ya lo usan por defecto, así que corren sin variables extra;
+#   - además de las consolas web (15672 y 15673) publica AMQP (5672 y 5673) para conectarse desde el PC.
+#
+# Uso, desde esta carpeta (ms-pedidos360-bff/deploy/local):
+#   docker compose -f docker-compose.rabbitmq.yml up -d      levantar
+#   docker compose -f docker-compose.rabbitmq.yml ps         ver estado (healthy)
+#   docker compose -f docker-compose.rabbitmq.yml logs -f    ver registros
+#   docker compose -f docker-compose.rabbitmq.yml down       detener y borrar
+#
+# Consola: http://localhost:15672 (nodo 1) y http://localhost:15673 (nodo 2), usuario guest / guest.
+name: pedidos360-local
+
+x-rabbitmq-node: &rabbitmq-node
+  image: rabbitmq:4.1-management
+  environment:
+    # Los dos nodos comparten la Erlang cookie (aquí fija, porque es solo para desarrollo).
+    ERLANG_COOKIE: pedidos360-cookie-local
+    RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: -setcookie pedidos360-cookie-local
+    RABBITMQ_CTL_ERL_ARGS: -setcookie pedidos360-cookie-local
+  volumes:
+    - ../rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-pedidos360.conf:ro
+    - ./rabbitmq-local.conf:/etc/rabbitmq/conf.d/30-local.conf:ro
+  tmpfs:
+    - /var/lib/rabbitmq
+  healthcheck:
+    test: ["CMD-SHELL", "rabbitmq-diagnostics --erlang-cookie \"$$ERLANG_COOKIE\" -q ping"]
+    interval: 10s
+    timeout: 10s
+    retries: 12
+    start_period: 30s
+
+services:
+  rabbitmq1:
+    <<: *rabbitmq-node
+    container_name: pedidos360-local-rabbitmq1
+    hostname: rabbitmq1
+    ports:
+      - "5672:5672"     # AMQP del nodo 1 (los microservicios se conectan aquí)
+      - "15672:15672"   # consola del nodo 1
+
+  rabbitmq2:
+    <<: *rabbitmq-node
+    container_name: pedidos360-local-rabbitmq2
+    hostname: rabbitmq2
+    ports:
+      - "5673:5672"     # AMQP del nodo 2
+      - "15673:15672"   # consola del nodo 2
+    depends_on:
+      rabbitmq1:
+        condition: service_healthy   # se une al clúster que formó rabbitmq1

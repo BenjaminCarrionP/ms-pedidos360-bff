@@ -100,6 +100,9 @@ COGNITO_USER_POOL_ID=us-east-1_XXXXXXXXX COGNITO_CLIENT_ID=xxxxxxxx ./mvnw sprin
 - `AuthorizationTests` (15): 401 sin token y con token inválido, 403 por rol o scope (el mensaje indica
   qué roles y scopes trae el token), reglas por actor (el Cliente solo ve y cancela lo suyo), 409 de
   negocio propagado y dashboard por rol.
+- `DownstreamHttpMethodsTests` (6): el cliente HTTP hacia los microservicios envía GET, POST, PUT, PATCH y
+  DELETE contra un servidor real (usa `JdkClientHttpRequestFactory`: `HttpURLConnection` no admite PATCH) e
+  informa 503 si el microservicio no responde.
 - `RabbitMqAuthorizationTests` (5): la administración de RabbitMQ es solo del Administrador (401/403), el
   scope de lectura no permite escribir, la respuesta del administrador se reenvía tal cual y los comodines
   de la clave (`#`) se codifican al reenviar.
