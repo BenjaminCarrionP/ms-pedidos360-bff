@@ -12,8 +12,9 @@ import java.util.List;
  * @param allowedOrigins orígenes permitidos por CORS cuando Angular llama directo al BFF (desarrollo local)
  * @param ordersUrl      URL interna de ms-pedidos360-orders
  * @param catalogUrl     URL interna de ms-pedidos360-catalog
+ * @param rabbitAdminUrl URL interna de ms-pedidos360-rabbit-admin (administración de RabbitMQ)
  */
 @ConfigurationProperties(prefix = "pedidos360")
 public record BffProperties(String issuerUri, List<String> clientIds, List<String> allowedOrigins,
-                            String ordersUrl, String catalogUrl) {
+                            String ordersUrl, String catalogUrl, String rabbitAdminUrl) {
 }

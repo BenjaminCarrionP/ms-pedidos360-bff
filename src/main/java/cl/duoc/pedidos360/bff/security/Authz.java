@@ -22,6 +22,9 @@ public final class Authz {
     /** Escritura reservada al Administrador. */
     public static final String WRITE_ADMIN = WRITE_SCOPE + " and hasRole('ADMINISTRADOR')";
 
+    /** Lectura reservada al Administrador (por ejemplo, el estado de las colas de RabbitMQ). */
+    public static final String READ_ADMIN = READ_SCOPE + " and hasRole('ADMINISTRADOR')";
+
     private Authz() {
     }
 }

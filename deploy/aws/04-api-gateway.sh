@@ -78,6 +78,19 @@ ROUTES=(
   "POST /api/orders|pedidos360/pedidos.write"
   "PATCH /api/orders/{id}/status|pedidos360/pedidos.write"
   "DELETE /api/orders/{id}|pedidos360/pedidos.write"
+  # Administración de RabbitMQ (el BFF exige además el rol ADMINISTRADOR)
+  "GET /api/rabbitmq/queues|pedidos360/pedidos.read"
+  "GET /api/rabbitmq/queues/{name}|pedidos360/pedidos.read"
+  "POST /api/rabbitmq/queues|pedidos360/pedidos.write"
+  "DELETE /api/rabbitmq/queues/{name}|pedidos360/pedidos.write"
+  "DELETE /api/rabbitmq/queues/{name}/messages|pedidos360/pedidos.write"
+  "GET /api/rabbitmq/exchanges|pedidos360/pedidos.read"
+  "POST /api/rabbitmq/exchanges|pedidos360/pedidos.write"
+  "DELETE /api/rabbitmq/exchanges/{name}|pedidos360/pedidos.write"
+  "GET /api/rabbitmq/bindings|pedidos360/pedidos.read"
+  "POST /api/rabbitmq/bindings|pedidos360/pedidos.write"
+  "DELETE /api/rabbitmq/bindings|pedidos360/pedidos.write"
+  "POST /api/rabbitmq/messages|pedidos360/pedidos.write"
 )
 
 log "Rutas protegidas con JWT"

@@ -16,12 +16,19 @@ API Gateway HTTP API ── JWT Authorizer: firma, issuer, client_id, exp + scop
      ▼  (EC2, docker compose)
 ms-pedidos360-bff :8080 ── valida el JWT otra vez + autorización por rol
      ├──▶ ms-pedidos360-orders  :8081 ──▶ RDS PostgreSQL (esquema orders)
-     │         └──▶ catalog (descuenta/repone stock al aceptar/cancelar)
-     └──▶ ms-pedidos360-catalog :8082 ──▶ RDS PostgreSQL (esquema catalog)
+     │         ├──▶ catalog (descuenta/repone stock al aceptar/cancelar)
+     │         └──publica──▶ pedidos360.eventos (topic) · pedidos360.documentos (direct)
+     ├──▶ ms-pedidos360-catalog :8082 ──▶ RDS PostgreSQL (esquema catalog)
+     │         └──publica──▶ pedidos360.eventos (topic): catalogo.stock.bajo
+     └──▶ ms-pedidos360-rabbit-admin :8083 ──▶ administra colas, exchanges y bindings (solo Administrador)
+
+RabbitMQ (clúster rabbitmq1 + rabbitmq2) ──▶ ms-pedidos360-notifications :8084 ──▶ RDS (esquema notifications)
+     3 colas con DLQ: notificaciones de pedido · generación de documentos · alertas de stock bajo
 ```
 
-Solo el puerto 8080 del BFF es alcanzable desde fuera de la EC2; `orders` y `catalog` viven en la red
-interna de Docker y la base de datos solo acepta conexiones desde el security group del backend.
+Solo el puerto 8080 del BFF es alcanzable desde fuera de la EC2; los demás microservicios viven en la red
+interna de Docker y la base de datos solo acepta conexiones desde el security group del backend. La consola
+web de RabbitMQ (15672 y 15673) se abre únicamente a la IP de quien ejecuta el despliegue.
 
 ## Validación del JWT (`config/JwtConfig.java`)
 
@@ -57,8 +64,13 @@ Los roles son los **grupos de Cognito** (claim `cognito:groups`) y los permisos 
 | `POST /api/orders` | ✔ (a su nombre, según el token) | ✔ | ✔ |
 | `PATCH /api/orders/{id}/status` | solo cancelar los propios en CREADO | ✔ | ✔ |
 | `DELETE /api/orders/{id}` | 403 | 403 | ✔ |
+| `GET /api/rabbitmq/{queues,exchanges,bindings}` | 403 | 403 | ✔ (scope read) |
+| `POST/DELETE /api/rabbitmq/...` y `POST /api/rabbitmq/messages` | 403 | 403 | ✔ (scope write) |
 
 El dueño de un pedido siempre sale del `sub` del token, nunca del cuerpo de la petición.
+
+Las rutas `/api/rabbitmq/**` (`web/RabbitMqController.java`) reenvían a `ms-pedidos360-rabbit-admin`, que
+valida los datos y responde con el mismo estado (201, 204, 400, 404, 409, 503).
 
 ## Ejecutar en local
 
@@ -74,6 +86,7 @@ COGNITO_USER_POOL_ID=us-east-1_XXXXXXXXX COGNITO_CLIENT_ID=xxxxxxxx ./mvnw sprin
 | `COGNITO_USER_POOL_ID` | define el issuer esperado | — |
 | `COGNITO_CLIENT_ID` | client_id aceptado | — |
 | `ORDERS_URL` / `CATALOG_URL` | microservicios internos | `http://localhost:8081` / `:8082` |
+| `RABBIT_ADMIN_URL` | administrador de RabbitMQ | `http://localhost:8083` |
 | `CORS_ALLOWED_ORIGINS` | CORS para desarrollo local | `http://localhost:4200` |
 
 ## Pruebas
@@ -87,6 +100,9 @@ COGNITO_USER_POOL_ID=us-east-1_XXXXXXXXX COGNITO_CLIENT_ID=xxxxxxxx ./mvnw sprin
 - `AuthorizationTests` (15): 401 sin token y con token inválido, 403 por rol o scope (el mensaje indica
   qué roles y scopes trae el token), reglas por actor (el Cliente solo ve y cancela lo suyo), 409 de
   negocio propagado y dashboard por rol.
+- `RabbitMqAuthorizationTests` (5): la administración de RabbitMQ es solo del Administrador (401/403), el
+  scope de lectura no permite escribir, la respuesta del administrador se reenvía tal cual y los comodines
+  de la clave (`#`) se codifican al reenviar.
 
 Lambda de Cognito (`deploy/cognito/lambda`, requiere Node.js):
 
@@ -111,9 +127,26 @@ cd deploy/aws
 |---|---|
 | `01-cognito.sh` | User Pool, grupos, resource server/scopes, app client (Auth Code + PKCE), dominio, Lambda de triggers |
 | `02-database.sh` | RDS PostgreSQL privado + security group (5432 solo desde el backend) |
-| `03-backend.sh` | Compila, sube a S3, EC2 t3.medium con IP elástica y docker compose |
-| `04-api-gateway.sh` | HTTP API, JWT Authorizer, 13 rutas con scope, CORS (el Gateway responde el preflight OPTIONS), throttling y logs de acceso |
+| `03-backend.sh` | Compila los 5 microservicios, genera las credenciales de RabbitMQ, sube a S3, EC2 t3.medium con IP elástica y docker compose (incluye el clúster RabbitMQ de 2 nodos) |
+| `04-api-gateway.sh` | HTTP API, JWT Authorizer, 25 rutas con scope (13 de negocio + 12 de RabbitMQ), CORS (el Gateway responde el preflight OPTIONS), throttling y logs de acceso |
 | `05-frontend.sh` | Build de Angular y publicación en AWS Amplify Hosting (HTTPS; CloudFront está bloqueado en el Learner Lab) |
+| `06-rabbitmq-evidencia.sh` | (EP4) Ejecuta en la EC2, vía Systems Manager, `docker compose ps`, el estado del clúster, las colas, exchanges y bindings |
+
+### RabbitMQ en la EC2 (`deploy/docker-compose.yml`)
+
+- **Clúster de 2 nodos**: `rabbitmq1` y `rabbitmq2` comparten la Erlang cookie y se descubren por
+  configuración estática (`deploy/rabbitmq/rabbitmq.conf`); `rabbitmq2` arranca cuando `rabbitmq1` está
+  sano y se une a su clúster. Los microservicios se conectan a `rabbitmq1:5672,rabbitmq2:5672`.
+- **Consola**: `http://<BACKEND_IP>:15672` (nodo 1) y `:15673` (nodo 2), usuario `RABBITMQ_USERNAME` y
+  contraseña `RABBITMQ_PASSWORD` de `deploy/.env`.
+- **En la instancia** (EC2 Instance Connect o Session Manager):
+
+  ```bash
+  cd /opt/pedidos360
+  sudo docker compose ps
+  sudo docker compose exec rabbitmq1 sh -c 'rabbitmqctl --erlang-cookie "$ERLANG_COOKIE" cluster_status'
+  sudo docker compose exec rabbitmq1 sh -c 'rabbitmqctl --erlang-cookie "$ERLANG_COOKIE" list_queues name messages consumers'
+  ```
 
 ## Evidencia de rutas (EP2)
 
@@ -124,6 +157,14 @@ En `deploy/evidencia/` hay dos formas de probar las 13 rutas del API Gateway con
   completa. Son 36 requests con pruebas que verifican 200/201/204/400/401/403/404/409.
 - **Script**: `TOKEN_CLIENTE=... TOKEN_OPERADOR=... TOKEN_ADMIN=... ./probar-rutas.sh` guarda cada
   respuesta en `evidencia-<fecha>/` e incluye las pruebas de CORS.
+
+## Evidencia de mensajería (EP3/EP4)
+
+`TOKEN_ADMIN=... ./deploy/evidencia/probar-rabbitmq.sh` recorre la API de administración por el API Gateway:
+topología del sistema, creación de exchange/cola con DLQ/binding, publicación con y sin enrutamiento,
+validaciones (400/404/409), un mensaje mal formado que termina en la DLQ de documentos, un evento cuyo
+correo falla 3 veces y termina en la DLQ de notificaciones, y la limpieza (204). Guarda cada respuesta en
+`evidencia-rabbitmq-<fecha>/`.
 
 Los scripts son idempotentes: si el Learner Lab se reinicia, basta volver a ejecutarlos. La EC2 descarga
 la última versión desde S3 en cada arranque.
