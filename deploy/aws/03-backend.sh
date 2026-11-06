@@ -23,7 +23,9 @@ random_secret() { python -c "import secrets,string; a=string.ascii_letters+strin
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   log "Compilando y probando los microservicios"
   for svc in "${SERVICES[@]}"; do
-    (cd "$ROOT_DIR/ms-pedidos360-$svc" && ./mvnw -q clean package)
+    # Sin MSYS_NO_PATHCONV (common.sh lo activa para el AWS CLI): el script mvn de Maven necesita que Git Bash
+    # convierta sus rutas a formato Windows; si no, Java no encuentra plexus-classworlds y la compilación falla.
+    (cd "$ROOT_DIR/ms-pedidos360-$svc" && env -u MSYS_NO_PATHCONV ./mvnw -q clean package)
   done
 fi
 
