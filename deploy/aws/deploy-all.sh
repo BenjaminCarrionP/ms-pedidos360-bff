@@ -7,7 +7,8 @@
 #                              (2 nodos) en Docker (solo el BFF expuesto)
 #   4. API Gateway HTTP API  → JWT Authorizer + rutas + CORS (único punto público)
 #   5. Frontend              → Angular en AWS Amplify Hosting (HTTPS)
-#   6. Cierre                → registra la URL del frontend en Cognito (callback/logout) y en CORS
+#   6. Cierre                → registra la URL del frontend en Cognito (callback/logout), en el CORS del
+#                              Gateway y en el del BFF (la EC2 recibe el .env con FRONTEND_ORIGIN y se reinicia)
 #
 # Uso (desde Git Bash, con las credenciales del Learner Lab en ~/.aws/credentials):
 #   ./deploy-all.sh
@@ -20,6 +21,9 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 "$DIR/04-api-gateway.sh"
 "$DIR/05-frontend.sh"
 "$DIR/01-cognito.sh"
+# El BFF arrancó antes de que existiera la URL de Amplify: sin ella en CORS_ALLOWED_ORIGINS rechaza con 403 toda
+# petición del navegador (el Gateway reenvía el header Origin). Se vuelve a subir el .env, sin recompilar.
+SKIP_BUILD=1 "$DIR/03-backend.sh"
 "$DIR/04-api-gateway.sh"
 
 source "$DIR/common.sh"
