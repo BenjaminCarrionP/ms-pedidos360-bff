@@ -13,8 +13,12 @@ import java.util.List;
  * @param ordersUrl      URL interna de ms-pedidos360-orders
  * @param catalogUrl     URL interna de ms-pedidos360-catalog
  * @param rabbitAdminUrl URL interna de ms-pedidos360-rabbit-admin (administración de RabbitMQ)
+ * @param kafkaAdminUrl  URL interna de ms-pedidos360-kafka-admin (administración de Kafka)
+ * @param reportingUrl   URL interna de ms-pedidos360-reporting (métricas en tiempo real)
+ * @param auditUrl       URL interna de ms-pedidos360-audit (auditoría de eventos)
  */
 @ConfigurationProperties(prefix = "pedidos360")
 public record BffProperties(String issuerUri, List<String> clientIds, List<String> allowedOrigins,
-                            String ordersUrl, String catalogUrl, String rabbitAdminUrl) {
+                            String ordersUrl, String catalogUrl, String rabbitAdminUrl,
+                            String kafkaAdminUrl, String reportingUrl, String auditUrl) {
 }

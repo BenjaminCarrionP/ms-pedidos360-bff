@@ -20,11 +20,23 @@ ms-pedidos360-bff :8080 ── valida el JWT otra vez + autorización por rol
      │         └──publica──▶ pedidos360.eventos (topic) · pedidos360.documentos (direct)
      ├──▶ ms-pedidos360-catalog :8082 ──▶ RDS PostgreSQL (esquema catalog)
      │         └──publica──▶ pedidos360.eventos (topic): catalogo.stock.bajo
-     └──▶ ms-pedidos360-rabbit-admin :8083 ──▶ administra colas, exchanges y bindings (solo Administrador)
+     ├──▶ ms-pedidos360-rabbit-admin :8083 ──▶ administra colas, exchanges y bindings (solo Administrador)
+     ├──▶ ms-pedidos360-kafka-admin :8085 ──▶ administra tópicos, configuraciones y consumer groups (solo Administrador)
+     ├──▶ ms-pedidos360-reporting :8086 ──▶ métricas en tiempo real (Operador y Administrador)
+     └──▶ ms-pedidos360-audit :8087 ──▶ auditoría de eventos (solo Administrador)
 
 RabbitMQ (clúster rabbitmq1 + rabbitmq2) ──▶ ms-pedidos360-notifications :8084 ──▶ RDS (esquema notifications)
      3 colas con DLQ: notificaciones de pedido · generación de documentos · alertas de stock bajo
+
+Kafka (zookeeper1..3 + kafka1..3, Kafka UI :8090)
+     orders  ──▶ pedidos360.pedidos.eventos   (3 particiones · 3 réplicas · retención 7 días)   ─┬─▶ grupo pedidos360-reporteria ──▶ reporting
+     catalog ──▶ pedidos360.inventario.stock  (3 particiones · 3 réplicas · compactado)         ─┴─▶ grupo pedidos360-auditoria  ──▶ audit
+                 *.DLT (eventos que no se pudieron procesar) ───────────────────────────────────────▶ audit (rechazados)
 ```
+
+RabbitMQ y Kafka conviven sin pisarse: RabbitMQ entrega **trabajo** (cada mensaje lo procesa un consumidor y se
+borra) y Kafka guarda el **historial de eventos de negocio** que varios grupos leen por separado. La guía de la
+arquitectura Kafka y de la presentación está en [deploy/kafka/README.md](deploy/kafka/README.md).
 
 Solo el puerto 8080 del BFF es alcanzable desde fuera de la EC2; los demás microservicios viven en la red
 interna de Docker y la base de datos solo acepta conexiones desde el security group del backend. La consola
@@ -66,6 +78,10 @@ Los roles son los **grupos de Cognito** (claim `cognito:groups`) y los permisos 
 | `DELETE /api/orders/{id}` | 403 | 403 | ✔ |
 | `GET /api/rabbitmq/{queues,exchanges,bindings}` | 403 | 403 | ✔ (scope read) |
 | `POST/DELETE /api/rabbitmq/...` y `POST /api/rabbitmq/messages` | 403 | 403 | ✔ (scope write) |
+| `GET /api/kafka/{cluster,topics,consumer-groups}[/...]` | 403 | 403 | ✔ (scope read) |
+| `POST/PATCH/DELETE /api/kafka/...` (tópicos, mensajes, offsets) | 403 | 403 | ✔ (scope write) |
+| `GET /api/reports/metrics` | 403 | ✔ | ✔ |
+| `GET /api/audit[/summary]` | 403 | 403 | ✔ |
 
 El dueño de un pedido siempre sale del `sub` del token, nunca del cuerpo de la petición.
 
@@ -103,6 +119,7 @@ COGNITO_USER_POOL_ID=us-east-1_XXXXXXXXX COGNITO_CLIENT_ID=xxxxxxxx ./mvnw sprin
 - `DownstreamHttpMethodsTests` (6): el cliente HTTP hacia los microservicios envía GET, POST, PUT, PATCH y
   DELETE contra un servidor real (usa `JdkClientHttpRequestFactory`: `HttpURLConnection` no admite PATCH) e
   informa 503 si el microservicio no responde.
+- `KafkaAuthorizationTests` (6): administración de Kafka solo del Administrador (401/403, scope read vs write), errores del administrador reenviados tal cual, reportería para Operador y Administrador, auditoría solo para el Administrador y filtros codificados al reenviar.
 - `RabbitMqAuthorizationTests` (5): la administración de RabbitMQ es solo del Administrador (401/403), el
   scope de lectura no permite escribir, la respuesta del administrador se reenvía tal cual y los comodines
   de la clave (`#`) se codifican al reenviar.
@@ -130,10 +147,11 @@ cd deploy/aws
 |---|---|
 | `01-cognito.sh` | User Pool, grupos, resource server/scopes, app client (Auth Code + PKCE), dominio, Lambda de triggers |
 | `02-database.sh` | RDS PostgreSQL privado + security group (5432 solo desde el backend) |
-| `03-backend.sh` | Compila los 5 microservicios, genera las credenciales de RabbitMQ, sube a S3, EC2 t3.medium con IP elástica y docker compose (incluye el clúster RabbitMQ de 2 nodos) |
-| `04-api-gateway.sh` | HTTP API, JWT Authorizer, 25 rutas con scope (13 de negocio + 12 de RabbitMQ), CORS (el Gateway responde el preflight OPTIONS), throttling y logs de acceso |
+| `03-backend.sh` | Compila los 8 microservicios, genera las credenciales de RabbitMQ y Kafka UI, sube a S3, EC2 t3.large con IP elástica (agranda una t3.medium existente) y docker compose (clúster RabbitMQ de 2 nodos, 3 Zookeeper + 3 brokers Kafka y Kafka UI) |
+| `04-api-gateway.sh` | HTTP API, JWT Authorizer, 41 rutas con scope (13 de negocio + 12 de RabbitMQ + 13 de Kafka + 3 de reportería/auditoría), CORS (el Gateway responde el preflight OPTIONS), throttling y logs de acceso |
 | `05-frontend.sh` | Build de Angular y publicación en AWS Amplify Hosting (HTTPS; CloudFront está bloqueado en el Learner Lab) |
 | `06-rabbitmq-evidencia.sh` | (EP4) Ejecuta en la EC2, vía Systems Manager, `docker compose ps`, el estado del clúster, las colas, exchanges y bindings |
+| `07-kafka-evidencia.sh` | (EP5/EP6) Ejecuta en la EC2 el estado de Zookeeper, los brokers, los tópicos (líder, réplicas, ISR) y los consumer groups con su lag |
 
 ### RabbitMQ en la EC2 (`deploy/docker-compose.yml`)
 
@@ -171,3 +189,13 @@ correo falla 3 veces y termina en la DLQ de notificaciones, y la limpieza (204).
 
 Los scripts son idempotentes: si el Learner Lab se reinicia, basta volver a ejecutarlos. La EC2 descarga
 la última versión desde S3 en cada arranque.
+
+## Evidencia de streaming (EP5/EP6)
+
+- `TOKEN_ADMIN=... [TOKEN_OPERADOR=... TOKEN_CLIENTE=...] ./deploy/evidencia/probar-kafka.sh` recorre por el API
+  Gateway la seguridad, el clúster y los tópicos, el ciclo completo de un tópico de prueba, un pedido nuevo que llega
+  a reportería y auditoría en segundos, los consumer groups con su lag, y un evento inválido que termina en el DLT
+  y queda auditado como rechazado. Guarda cada respuesta en `evidencia-kafka-<fecha>/`.
+- `./deploy/aws/07-kafka-evidencia.sh` muestra el clúster en la EC2 (Zookeeper, brokers, tópicos, grupos y lag).
+- `deploy/kafka/kafka-cli.sh [--local|--nube] <comando>` ofrece las mismas operaciones con las herramientas de línea
+  de comandos de Kafka.

@@ -28,6 +28,21 @@ public class ClientsConfig {
         return new DownstreamClient("rabbit-admin", build(builder, props.rabbitAdminUrl()));
     }
 
+    @Bean
+    DownstreamClient kafkaAdminClient(RestClient.Builder builder, BffProperties props) {
+        return new DownstreamClient("kafka-admin", build(builder, props.kafkaAdminUrl()));
+    }
+
+    @Bean
+    DownstreamClient reportingClient(RestClient.Builder builder, BffProperties props) {
+        return new DownstreamClient("reporting", build(builder, props.reportingUrl()));
+    }
+
+    @Bean
+    DownstreamClient auditClient(RestClient.Builder builder, BffProperties props) {
+        return new DownstreamClient("audit", build(builder, props.auditUrl()));
+    }
+
     /**
      * Cliente HTTP de Java 11+ (java.net.http.HttpClient). No se usa SimpleClientHttpRequestFactory porque
      * HttpURLConnection no admite el método PATCH ("Invalid HTTP method: PATCH"), que el BFF necesita para
