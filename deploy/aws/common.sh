@@ -12,7 +12,7 @@ export MSYS_NO_PATHCONV=1
 
 PREFIX="pedidos360"
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ROOT_DIR="$(cd "$DEPLOY_DIR/../.." && pwd)"   # carpeta que contiene los 4 repositorios
+ROOT_DIR="$(cd "$DEPLOY_DIR/../.." && pwd)"   # carpeta que contiene todos los repositorios de Pedidos360
 ENV_FILE="$DEPLOY_DIR/.env"                   # configuración + secretos del despliegue (ignorado por git)
 
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
@@ -54,7 +54,7 @@ ensure_backend_sg() {
   echo "$sg"
 }
 
-# Abre la consola web de los dos nodos RabbitMQ (15672-15673) solo a la IP pública de quien ejecuta el
+# Abre la consola web de los dos nodos RabbitMQ (15672-15673) y Kafka UI (8090) solo a la IP pública de quien ejecuta el
 # script (para mostrarla en la presentación) y el SSH solo al servicio EC2 Instance Connect de la región
 # (botón "Conectar" de la consola de AWS, para ejecutar docker compose en la instancia).
 # Si la regla ya existe, AWS responde "Duplicate" y se ignora.
@@ -65,9 +65,12 @@ allow_rabbitmq_console() {
     aws ec2 authorize-security-group-ingress --group-id "$sg" --ip-permissions \
       "IpProtocol=tcp,FromPort=15672,ToPort=15673,IpRanges=[{CidrIp=$my_ip/32,Description=Consola RabbitMQ}]" \
       >/dev/null 2>&1 || true
-    echo "Consola RabbitMQ permitida para $my_ip"
+    aws ec2 authorize-security-group-ingress --group-id "$sg" --ip-permissions \
+      "IpProtocol=tcp,FromPort=8090,ToPort=8090,IpRanges=[{CidrIp=$my_ip/32,Description=Kafka UI}]" \
+      >/dev/null 2>&1 || true
+    echo "Consola RabbitMQ y Kafka UI permitidas para $my_ip"
   else
-    echo "No se pudo obtener tu IP pública: la consola de RabbitMQ queda cerrada"
+    echo "No se pudo obtener tu IP pública: las consolas de RabbitMQ y Kafka UI quedan cerradas"
   fi
   eic_range="$(curl -fsS https://ip-ranges.amazonaws.com/ip-ranges.json | python -c "import json,sys; \
 print(next(p['ip_prefix'] for p in json.load(sys.stdin)['prefixes'] \

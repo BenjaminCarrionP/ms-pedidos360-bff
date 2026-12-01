@@ -91,6 +91,24 @@ ROUTES=(
   "POST /api/rabbitmq/bindings|pedidos360/pedidos.write"
   "DELETE /api/rabbitmq/bindings|pedidos360/pedidos.write"
   "POST /api/rabbitmq/messages|pedidos360/pedidos.write"
+  # Administración de Kafka (el BFF exige además el rol ADMINISTRADOR)
+  "GET /api/kafka/cluster|pedidos360/pedidos.read"
+  "GET /api/kafka/topics|pedidos360/pedidos.read"
+  "GET /api/kafka/topics/{name}|pedidos360/pedidos.read"
+  "POST /api/kafka/topics|pedidos360/pedidos.write"
+  "PATCH /api/kafka/topics/{name}/configs|pedidos360/pedidos.write"
+  "POST /api/kafka/topics/{name}/partitions|pedidos360/pedidos.write"
+  "DELETE /api/kafka/topics/{name}|pedidos360/pedidos.write"
+  "GET /api/kafka/topics/{name}/messages|pedidos360/pedidos.read"
+  "POST /api/kafka/topics/{name}/messages|pedidos360/pedidos.write"
+  "GET /api/kafka/consumer-groups|pedidos360/pedidos.read"
+  "GET /api/kafka/consumer-groups/{groupId}|pedidos360/pedidos.read"
+  "POST /api/kafka/consumer-groups/{groupId}/reset-offsets|pedidos360/pedidos.write"
+  "DELETE /api/kafka/consumer-groups/{groupId}|pedidos360/pedidos.write"
+  # Servicios alimentados por Kafka: reportería (Operador/Administrador) y auditoría (Administrador)
+  "GET /api/reports/metrics|pedidos360/pedidos.read"
+  "GET /api/audit|pedidos360/pedidos.read"
+  "GET /api/audit/summary|pedidos360/pedidos.read"
 )
 
 log "Rutas protegidas con JWT"
