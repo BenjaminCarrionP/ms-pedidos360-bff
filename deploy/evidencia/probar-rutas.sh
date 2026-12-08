@@ -6,9 +6,12 @@
 #   2. export TOKEN_CLIENTE=...  TOKEN_OPERADOR=...  TOKEN_ADMIN=...
 #   3. ./probar-rutas.sh                       (usa API_URL de deploy/.env)
 #      API_URL=https://xxxx.execute-api.us-east-1.amazonaws.com ./probar-rutas.sh
+#      Demo local (deploy/local): API_URL=http://localhost:8000 ./probar-rutas.sh
 #
 # Cada respuesta queda guardada en evidencia-<fecha>/ para adjuntarla o mostrarla.
 set -uo pipefail
+# En Windows "python" puede ser el alias de la Microsoft Store: se usa el lanzador "py" si existe.
+python() { if command -v py >/dev/null 2>&1; then py "$@"; else command python "$@"; fi; }
 wp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -105,8 +108,10 @@ printf '%s Preflight desde %s permitido\n' "$m" "$ORIGIN" | tee -a "$OUT/resumen
 N=$((N + 1))
 EVIL="$(curl -s -i -X OPTIONS "$API_URL/api/orders" -H "Origin: https://sitio-malicioso.example" -H 'Access-Control-Request-Method: GET')"
 echo "$EVIL" > "$OUT/$(printf '%02d' $N)-OPTIONS-origen-no-permitido.txt"
-if echo "$EVIL" | grep -qi "access-control-allow-origin"; then FAIL=$((FAIL + 1)); m="ERR"; else PASS=$((PASS + 1)); m="OK "; fi
-printf '%s Origen no permitido sin header Access-Control-Allow-Origin\n' "$m" | tee -a "$OUT/resumen.txt"
+# El API Gateway omite el header; Kong (demo local, un solo origen configurado) responde siempre con el origen
+# permitido. En ambos casos el navegador bloquea al sitio ajeno: lo que no debe pasar es que se le autorice a él.
+if echo "$EVIL" | grep -qi "access-control-allow-origin: \(https://sitio-malicioso.example\|\*\)"; then FAIL=$((FAIL + 1)); m="ERR"; else PASS=$((PASS + 1)); m="OK "; fi
+printf '%s Origen no permitido: la respuesta no lo autoriza\n' "$m" | tee -a "$OUT/resumen.txt"
 
 echo | tee -a "$OUT/resumen.txt"
 echo "Resultado: $PASS OK, $FAIL con diferencias. Respuestas guardadas en $OUT" | tee -a "$OUT/resumen.txt"

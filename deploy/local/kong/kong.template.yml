@@ -1,0 +1,52 @@
+# API Manager local de Pedidos360: Kong en modo declarativo (sin base de datos).
+# Hace lo mismo que el API Gateway HTTP API de AWS:
+#   - único punto público de la API (http://localhost:8000), con una ruta por recurso del BFF;
+#   - valida el JWT del IDaaS ANTES de llegar al backend (plugin jwt: firma RS256 con la llave pública del realm
+#     de Keycloak, issuer en el claim "iss" y vencimiento "exp"). Sin token o con token alterado → 401;
+#   - CORS solo para el frontend (http://localhost:4200); el preflight OPTIONS lo responde Kong sin pedir token.
+# levantar.sh genera kong.yml a partir de esta plantilla, con la llave pública que firma los tokens.
+_format_version: "3.0"
+
+services:
+  - name: pedidos360-bff
+    url: http://bff:8080
+    connect_timeout: 5000
+    read_timeout: 30000
+    routes:
+      - { name: sesion,       paths: [/api/me],        methods: [GET, OPTIONS],                             strip_path: false }
+      - { name: dashboard,    paths: [/api/dashboard], methods: [GET, OPTIONS],                             strip_path: false }
+      - { name: pedidos,      paths: [/api/orders],    methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS],   strip_path: false }
+      - { name: catalogo,     paths: [/api/catalog],   methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS],   strip_path: false }
+      - { name: reporteria,   paths: [/api/reports],   methods: [GET, OPTIONS],                             strip_path: false }
+      - { name: auditoria,    paths: [/api/audit],     methods: [GET, OPTIONS],                             strip_path: false }
+      - { name: admin-rabbit, paths: [/api/rabbitmq],  methods: [GET, POST, DELETE, OPTIONS],               strip_path: false }
+      - { name: admin-kafka,  paths: [/api/kafka],     methods: [GET, POST, PATCH, DELETE, OPTIONS],        strip_path: false }
+    plugins:
+      - name: cors
+        config:
+          origins: ["http://localhost:4200"]
+          methods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+          headers: [authorization, content-type]
+          max_age: 3600
+      - name: jwt
+        config:
+          key_claim_name: iss          # el issuer elige la llave con que se verifica la firma
+          claims_to_verify: [exp]      # además rechaza tokens vencidos
+          header_names: [authorization]
+          uri_param_names: []
+          cookie_names: []
+          run_on_preflight: false      # el preflight CORS no lleva token
+      - name: correlation-id
+        config:
+          header_name: X-Request-Id
+          generator: uuid
+          echo_downstream: true
+
+consumers:
+  - username: idaas-pedidos360
+    custom_id: keycloak-realm-pedidos360
+    jwt_secrets:
+      - key: http://localhost:8180/realms/pedidos360
+        algorithm: RS256
+        rsa_public_key: |
+__PUBLIC_KEY__
