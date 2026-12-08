@@ -14,12 +14,13 @@ import java.util.Collection;
 import java.util.List;
 
 /**
- * Validación del JWT emitido por Amazon Cognito (defensa en profundidad: el API Gateway ya lo validó,
+ * Validación del JWT emitido por el IDaaS: Amazon Cognito en la nube o Keycloak en la demo local (defensa en profundidad: el API Gateway ya lo validó,
  * pero el BFF no confía en nadie y lo vuelve a validar completo).
  *
  * <ol>
  *   <li><b>Firma</b>: RS256 contra las llaves públicas (JWKS) que el User Pool publica en
- *       {issuer}/.well-known/jwks.json (descubiertas vía {issuer}/.well-known/openid-configuration).</li>
+ *       {issuer}/.well-known/jwks.json (descubiertas vía {issuer}/.well-known/openid-configuration), o en
+ *       pedidos360.jwk-set-uri si se configura (demo local: el issuer público no se alcanza desde el contenedor).</li>
  *   <li><b>Issuer</b>: el claim "iss" debe ser exactamente el User Pool configurado.</li>
  *   <li><b>Audiencia</b>: los access tokens de Cognito no traen "aud"; la aplicación destinataria va en
  *       "client_id", que debe ser el App Client de Pedidos360.</li>
@@ -36,7 +37,10 @@ public class JwtConfig {
     JwtDecoder jwtDecoder(BffProperties props) {
         // Se resuelve en la primera petición: así el BFF arranca aunque Cognito no responda en ese instante.
         return new SupplierJwtDecoder(() -> {
-            NimbusJwtDecoder decoder = NimbusJwtDecoder.withIssuerLocation(props.issuerUri())
+            boolean jwksExplicito = props.jwkSetUri() != null && !props.jwkSetUri().isBlank();
+            NimbusJwtDecoder decoder = (jwksExplicito
+                    ? NimbusJwtDecoder.withJwkSetUri(props.jwkSetUri())
+                    : NimbusJwtDecoder.withIssuerLocation(props.issuerUri()))
                     .jwsAlgorithm(SignatureAlgorithm.RS256)
                     .build();
             decoder.setJwtValidator(tokenValidator(props.issuerUri(), props.clientIds()));

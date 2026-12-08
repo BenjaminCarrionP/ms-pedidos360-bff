@@ -6,9 +6,12 @@
 #   1. Iniciar sesión en el frontend con el Administrador → "Mi sesión" → "Copiar access token".
 #   2. export TOKEN_ADMIN=...   (opcional: TOKEN_OPERADOR=... para probar el 403)
 #   3. ./probar-rabbitmq.sh                    (usa API_URL de deploy/.env)
+#      Demo local (deploy/local): API_URL=http://localhost:8000 ./probar-rabbitmq.sh
 #
 # Cada respuesta queda guardada en evidencia-rabbitmq-<fecha>/.
 set -uo pipefail
+# En Windows "python" puede ser el alias de la Microsoft Store: se usa el lanzador "py" si existe.
+python() { if command -v py >/dev/null 2>&1; then py "$@"; else command python "$@"; fi; }
 wp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
